@@ -1,5 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- TEMPLATE_REDIRECT_START -->
+<script>
+if(location.protocol==="file:" && location.pathname.toLowerCase().endsWith("/template.html")){
+ location.replace("./demo.html");
+}
+</script>
+<!-- TEMPLATE_REDIRECT_END -->
 <title>InkGrid — Digit laboratory</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e8e9e5;color:#192323;font:16px/1.5 system-ui,sans-serif}
@@ -36,7 +43,7 @@ footer{border-top:1px solid #9aa5a0;padding:16px 0 28px;font-size:13px;color:#50
 const model=MODEL_PLACEHOLDER, examples=EXAMPLES_PLACEHOLDER;
 const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
 const digit=document.getElementById("digit"),status=document.getElementById("status"),bars=document.getElementById("bars");
-let pixels=Array(64).fill(0),drawing=false;
+let pixels=Array(64).fill(0),drawing=false,last=null;
 function paint(){
  for(let i=0;i<64;i++){
   const v=Math.round(pixels[i]*220);
@@ -46,11 +53,18 @@ function paint(){
 }
 function mark(e){
  const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);
- if(x>=0&&x<8&&y>=0&&y<8){pixels[y*8+x]=1;paint();digit.textContent="—";status.textContent="Ready to recognize.";bars.replaceChildren()}
+ if(x>=0&&x<8&&y>=0&&y<8){
+  const [px,py]=last||[x,y], steps=Math.max(Math.abs(x-px),Math.abs(y-py),1);
+  for(let n=0;n<=steps;n++){
+   const cx=Math.round(px+(x-px)*n/steps),cy=Math.round(py+(y-py)*n/steps);
+   pixels[cy*8+cx]=1;
+  }
+  last=[x,y];paint();digit.textContent="—";status.textContent="Ready to recognize.";bars.replaceChildren()
+ }
 }
-canvas.onpointerdown=e=>{drawing=true;canvas.setPointerCapture(e.pointerId);mark(e)};
+canvas.onpointerdown=e=>{e.preventDefault();drawing=true;last=null;canvas.setPointerCapture(e.pointerId);mark(e)};
 canvas.onpointermove=e=>{if(drawing)mark(e)};
-canvas.onpointerup=canvas.onpointercancel=()=>{drawing=false};
+canvas.onpointerup=canvas.onpointercancel=()=>{drawing=false;last=null};
 function predict(){
  if(!pixels.some(v=>v>0)){status.textContent="Draw a digit first.";return}
  const flat=[];
