@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InkGrid — Digit laboratory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8e9e5;color:#192323;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1100px;padding:0 30px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:20px 0;border-bottom:2px solid #263331}
+.brand{font:800 27px/1 system-ui;letter-spacing:-2px}.mono{font:600 11px/1.4 Consolas,monospace;letter-spacing:1.4px;text-transform:uppercase}
+.hero{padding:30px 0;border-bottom:1px solid #9aa5a0;display:flex;justify-content:space-between;align-items:center;gap:20px}
+h1{font:normal clamp(42px,6vw,76px)/1 Georgia,serif;letter-spacing:-.065em;margin:8px 0}p{margin:0;color:#505d57}
+.accent{color:#a03e24}.workspace{display:grid;grid-template-columns:1fr 1fr;gap:30px;padding:26px 0}
+h2{font:normal 28px Georgia,serif;margin:5px 0 14px;letter-spacing:-1px}
+.panel{border-top:2px solid #263331;padding-top:14px;min-width:0}
+canvas{width:min(100%,360px);aspect-ratio:1;display:block;background:#182724;touch-action:none;border:1px solid #263331;cursor:crosshair}
+button{font:inherit;cursor:pointer;border:1px solid #718078;background:transparent;padding:8px 14px;color:inherit}
+button:focus-visible,canvas:focus-visible{outline:3px solid #a03e24;outline-offset:3px}
+.actions,.samples{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.samples button{padding:5px 10px;font:14px Consolas,monospace}
+.primary{background:#263b32;color:#fff;border-color:#263b32}.primary:hover{background:#3d5849}
+.prediction{display:flex;align-items:center;gap:20px;border-bottom:1px solid #9aa5a0;padding:6px 0 16px}
+#digit{font:normal 90px/.95 Georgia,serif;color:#a03e24}#bars{margin-top:16px}
+.row{display:grid;grid-template-columns:20px 1fr 52px;align-items:center;gap:10px;font:13px Consolas,monospace;margin:7px 0}
+.track{height:9px;background:#cdd3cb}.fill{height:100%;background:#738b7b}.best .fill{background:#a03e24}
+footer{border-top:1px solid #9aa5a0;padding:16px 0 28px;font-size:13px;color:#505d57}
+@media(max-width:700px){main{padding:0 16px}.workspace{grid-template-columns:1fr}.hero{display:block}.hero .mono{margin-top:8px}}
+</style></head><body><main>
+<header><span class="brand">InkGrid</span><span class="mono">Vision lab / 02</span></header>
+<section class="hero"><div><div class="mono accent">Convolutional neural network</div><h1>Read the digit.</h1><p>Draw on the grid or load a held-out handwritten sample to inspect the model.</p></div></section>
+<div class="workspace"><section class="panel"><div class="mono accent">01 / Input</div><h2>Drawing canvas</h2>
+<canvas id="canvas" width="320" height="320" aria-label="Digit drawing grid"></canvas>
+<div class="actions"><button id="clear">Clear</button><button class="primary" id="run">Recognize →</button></div>
+<div class="mono">Load test sample</div><div class="samples" id="samples"></div></section>
+<section class="panel"><div class="mono accent">02 / Output</div><h2>Prediction</h2>
+<div class="prediction" aria-live="polite"><span id="digit">—</span><p id="status">Draw a digit or choose a sample.</p></div>
+<div id="bars"></div></section></div>
+<footer>UCI Optdigits · 8 × 8 inputs · Scores are model outputs and may be overconfident on freehand drawings.</footer>
+</main><script>
+const model=MODEL_PLACEHOLDER, examples=EXAMPLES_PLACEHOLDER;
+const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
+const digit=document.getElementById("digit"),status=document.getElementById("status"),bars=document.getElementById("bars");
+let pixels=Array(64).fill(0),drawing=false;
+function paint(){
+ for(let i=0;i<64;i++){
+  const v=Math.round(pixels[i]*220);
+  ctx.fillStyle="rgb("+(24+v)+","+(39+v)+","+(36+v)+")";ctx.fillRect((i%8)*40,Math.floor(i/8)*40,40,40);
+  ctx.strokeStyle="#40514a";ctx.strokeRect((i%8)*40,Math.floor(i/8)*40,40,40);
+ }
+}
+function mark(e){
+ const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);
+ if(x>=0&&x<8&&y>=0&&y<8){pixels[y*8+x]=1;paint();digit.textContent="—";status.textContent="Ready to recognize.";bars.replaceChildren()}
+}
+canvas.onpointerdown=e=>{drawing=true;canvas.setPointerCapture(e.pointerId);mark(e)};
+canvas.onpointermove=e=>{if(drawing)mark(e)};
+canvas.onpointerup=canvas.onpointercancel=()=>{drawing=false};
+function predict(){
+ if(!pixels.some(v=>v>0)){status.textContent="Draw a digit first.";return}
+ const flat=[];
+ for(let y=0;y<6;y++)for(let x=0;x<6;x++)for(let f=0;f<8;f++){
+  let v=model.bias[f];
+  for(let j=0;j<3;j++)for(let i=0;i<3;i++)v+=pixels[(y+j)*8+x+i]*model.kernel[f][j][i];
+  flat.push(Math.max(0,v));
+ }
+ const logits=model.out_bias.slice();
+ for(let i=0;i<288;i++)for(let k=0;k<10;k++)logits[k]+=flat[i]*model.dense[i][k];
+ const exp=logits.map(v=>Math.exp(v-Math.max(...logits))),sum=exp.reduce((a,b)=>a+b,0);
+ const scores=exp.map(v=>v/sum),best=scores.indexOf(Math.max(...scores));
+ digit.textContent=best;status.textContent=(scores[best]*100).toFixed(1)+"% model score";
+ bars.replaceChildren();
+ scores.forEach((s,k)=>{
+  const row=document.createElement("div");row.className="row"+(k===best?" best":"");
+  const label=document.createElement("span"),track=document.createElement("div"),fill=document.createElement("div"),value=document.createElement("span");
+  label.textContent=k;track.className="track";fill.className="fill";fill.style.width=s*100+"%";track.append(fill);value.textContent=(s*100).toFixed(1)+"%";row.append(label,track,value);bars.append(row);
+ });
+}
+document.getElementById("run").onclick=predict;
+document.getElementById("clear").onclick=()=>{pixels.fill(0);paint();digit.textContent="—";status.textContent="Draw a digit or choose a sample.";bars.replaceChildren()};
+for(const sample of examples){
+ const b=document.createElement("button");b.textContent=sample.label;b.onclick=()=>{pixels=sample.pixels.map(v=>v/16);paint();predict()};document.getElementById("samples").append(b);
+}
+paint();
+</script></body></html>
