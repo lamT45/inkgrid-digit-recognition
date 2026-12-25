@@ -7,7 +7,7 @@ if(location.protocol==="file:" && location.pathname.toLowerCase().endsWith("/tem
 }
 </script>
 <!-- TEMPLATE_REDIRECT_END -->
-<title>InkGrid — Digit laboratory</title>
+<title>InkGrid — Character laboratory</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e8e9e5;color:#192323;font:16px/1.5 system-ui,sans-serif}
 main{max-width:1100px;padding:0 30px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:20px 0;border-bottom:2px solid #263331}
@@ -17,7 +17,7 @@ h1{font:normal clamp(42px,6vw,76px)/1 Georgia,serif;letter-spacing:-.065em;margi
 .accent{color:#a03e24}.workspace{display:grid;grid-template-columns:1fr 1fr;gap:30px;padding:26px 0}
 h2{font:normal 28px Georgia,serif;margin:5px 0 14px;letter-spacing:-1px}
 .panel{border-top:2px solid #263331;padding-top:14px;min-width:0}
-canvas{width:min(100%,360px);aspect-ratio:1;display:block;background:#182724;touch-action:none;border:1px solid #263331;cursor:crosshair}
+canvas{width:min(100%,360px);aspect-ratio:1;display:block;background:#101715;touch-action:none;border:1px solid #263331;cursor:crosshair}
 button{font:inherit;cursor:pointer;border:1px solid #718078;background:transparent;padding:8px 14px;color:inherit}
 button:focus-visible,canvas:focus-visible{outline:3px solid #a03e24;outline-offset:3px}
 .actions,.samples{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.samples button{padding:5px 10px;font:14px Consolas,monospace}
@@ -30,43 +30,52 @@ footer{border-top:1px solid #9aa5a0;padding:16px 0 28px;font-size:13px;color:#50
 @media(max-width:700px){main{padding:0 16px}.workspace{grid-template-columns:1fr}.hero{display:block}.hero .mono{margin-top:8px}}
 </style></head><body><main>
 <header><span class="brand">InkGrid</span><span class="mono">Vision lab / 02</span></header>
-<section class="hero"><div><div class="mono accent">Convolutional neural network</div><h1>Read the digit.</h1><p>Draw on the grid or load a held-out handwritten sample to inspect the model.</p></div></section>
+<section class="hero"><div><div class="mono accent">Convolutional neural network</div><h1>Read the character.</h1><p>Choose digits or uppercase letters, then draw with your mouse or finger.</p></div></section>
 <div class="workspace"><section class="panel"><div class="mono accent">01 / Input</div><h2>Drawing canvas</h2>
-<canvas id="canvas" width="320" height="320" aria-label="Digit drawing grid"></canvas>
+<div class="actions"><button id="digitsMode" class="primary">Digits 0–9</button><button id="lettersMode">Letters A–Z</button></div>
+<canvas id="canvas" width="640" height="640" aria-label="Freehand character drawing canvas"></canvas>
 <div class="actions"><button id="clear">Clear</button><button class="primary" id="run">Recognize →</button></div>
 <div class="mono">Load test sample</div><div class="samples" id="samples"></div></section>
 <section class="panel"><div class="mono accent">02 / Output</div><h2>Prediction</h2>
 <div class="prediction" aria-live="polite"><span id="digit">—</span><p id="status">Draw a digit or choose a sample.</p></div>
 <div id="bars"></div></section></div>
-<footer>UCI Optdigits · 8 × 8 inputs · Scores are model outputs and may be overconfident on freehand drawings.</footer>
+<footer>Digits use UCI Optdigits. Letters use synthetic uppercase glyphs. Scores may be overconfident on freehand drawings.</footer>
 </main><script>
-const model=MODEL_PLACEHOLDER, examples=EXAMPLES_PLACEHOLDER;
+const digitModel=MODEL_PLACEHOLDER, examples=EXAMPLES_PLACEHOLDER, letterModel=LETTERS_MODEL_PLACEHOLDER;
 const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
-const digit=document.getElementById("digit"),status=document.getElementById("status"),bars=document.getElementById("bars");
-let pixels=Array(64).fill(0),drawing=false,last=null;
-function paint(){
- for(let i=0;i<64;i++){
-  const v=Math.round(pixels[i]*220);
-  ctx.fillStyle="rgb("+(24+v)+","+(39+v)+","+(36+v)+")";ctx.fillRect((i%8)*40,Math.floor(i/8)*40,40,40);
-  ctx.strokeStyle="#40514a";ctx.strokeRect((i%8)*40,Math.floor(i/8)*40,40,40);
- }
+const digit=document.getElementById("digit"),statusEl=document.getElementById("status"),bars=document.getElementById("bars");
+let drawing=false,last=null,samplePixels=null,mode="digits",hasInk=false;
+function reset(){
+ ctx.fillStyle="#000";ctx.fillRect(0,0,640,640);samplePixels=null;hasInk=false;
+ digit.textContent="—";statusEl.textContent="Draw a character or choose a sample.";bars.replaceChildren();
 }
-function mark(e){
- const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);
- if(x>=0&&x<8&&y>=0&&y<8){
-  const [px,py]=last||[x,y], steps=Math.max(Math.abs(x-px),Math.abs(y-py),1);
-  for(let n=0;n<=steps;n++){
-   const cx=Math.round(px+(x-px)*n/steps),cy=Math.round(py+(y-py)*n/steps);
-   pixels[cy*8+cx]=1;
-  }
-  last=[x,y];paint();digit.textContent="—";status.textContent="Ready to recognize.";bars.replaceChildren()
- }
+function point(e){const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*640/r.width,(e.clientY-r.top)*640/r.height]}
+function stroke(e){
+ const p=point(e);ctx.strokeStyle="#fff";ctx.fillStyle="#fff";ctx.lineWidth=40;ctx.lineCap="round";ctx.lineJoin="round";
+ if(last){ctx.beginPath();ctx.moveTo(...last);ctx.lineTo(...p);ctx.stroke()}
+ else{ctx.beginPath();ctx.arc(p[0],p[1],20,0,Math.PI*2);ctx.fill()}
+ last=p;hasInk=true;samplePixels=null;digit.textContent="—";statusEl.textContent="Ready to recognize.";bars.replaceChildren();
 }
-canvas.onpointerdown=e=>{e.preventDefault();drawing=true;last=null;canvas.setPointerCapture(e.pointerId);mark(e)};
-canvas.onpointermove=e=>{if(drawing)mark(e)};
+canvas.onpointerdown=e=>{e.preventDefault();drawing=true;last=null;canvas.setPointerCapture(e.pointerId);stroke(e)};
+canvas.onpointermove=e=>{if(drawing)stroke(e)};
 canvas.onpointerup=canvas.onpointercancel=()=>{drawing=false;last=null};
+function normalized(){
+ if(samplePixels)return samplePixels;
+ const raw=ctx.getImageData(0,0,640,640).data;let l=640,r=-1,t=640,b=-1;
+ for(let y=0;y<640;y++)for(let x=0;x<640;x++)if(raw[(y*640+x)*4]>40){
+  l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+ }
+ if(r<l)return null;
+ const w=r-l+1,h=b-t+1,scale=Math.min(6/ w,7/ h),dw=w*scale,dh=h*scale;
+ const small=document.createElement("canvas");small.width=small.height=8;const c=small.getContext("2d");
+ c.fillStyle="#000";c.fillRect(0,0,8,8);c.imageSmoothingEnabled=true;c.imageSmoothingQuality="high";
+ c.drawImage(canvas,l,t,w,h,(8-dw)/2,(8-dh)/2,dw,dh);
+ const data=c.getImageData(0,0,8,8).data;return Array.from({length:64},(_,i)=>data[i*4]/255);
+}
 function predict(){
- if(!pixels.some(v=>v>0)){status.textContent="Draw a digit first.";return}
+ if(!hasInk){statusEl.textContent="Draw a character first.";return}
+ const pixels=normalized();if(!pixels)return;
+ const model=mode==="digits"?digitModel:letterModel;
  const flat=[];
  for(let y=0;y<6;y++)for(let x=0;x<6;x++)for(let f=0;f<8;f++){
   let v=model.bias[f];
@@ -77,18 +86,24 @@ function predict(){
  for(let i=0;i<288;i++)for(let k=0;k<10;k++)logits[k]+=flat[i]*model.dense[i][k];
  const exp=logits.map(v=>Math.exp(v-Math.max(...logits))),sum=exp.reduce((a,b)=>a+b,0);
  const scores=exp.map(v=>v/sum),best=scores.indexOf(Math.max(...scores));
- digit.textContent=best;status.textContent=(scores[best]*100).toFixed(1)+"% model score";
+ digit.textContent=mode==="digits"?best:String.fromCharCode(65+best);statusEl.textContent=(scores[best]*100).toFixed(1)+"% model score";
  bars.replaceChildren();
  scores.forEach((s,k)=>{
   const row=document.createElement("div");row.className="row"+(k===best?" best":"");
   const label=document.createElement("span"),track=document.createElement("div"),fill=document.createElement("div"),value=document.createElement("span");
-  label.textContent=k;track.className="track";fill.className="fill";fill.style.width=s*100+"%";track.append(fill);value.textContent=(s*100).toFixed(1)+"%";row.append(label,track,value);bars.append(row);
+  label.textContent=mode==="digits"?k:String.fromCharCode(65+k);track.className="track";fill.className="fill";fill.style.width=s*100+"%";track.append(fill);value.textContent=(s*100).toFixed(1)+"%";row.append(label,track,value);bars.append(row);
  });
 }
 document.getElementById("run").onclick=predict;
-document.getElementById("clear").onclick=()=>{pixels.fill(0);paint();digit.textContent="—";status.textContent="Draw a digit or choose a sample.";bars.replaceChildren()};
+document.getElementById("clear").onclick=reset;
 for(const sample of examples){
- const b=document.createElement("button");b.textContent=sample.label;b.onclick=()=>{pixels=sample.pixels.map(v=>v/16);paint();predict()};document.getElementById("samples").append(b);
+ const b=document.createElement("button");b.textContent=sample.label;b.onclick=()=>{setMode("digits");samplePixels=sample.pixels.map(v=>v/16);hasInk=true;
+  const im=ctx.createImageData(8,8);samplePixels.forEach((v,i)=>{im.data.set([v*255,v*255,v*255,255],i*4)});
+  const tmp=document.createElement("canvas");tmp.width=tmp.height=8;tmp.getContext("2d").putImageData(im,0,0);
+  ctx.imageSmoothingEnabled=true;ctx.drawImage(tmp,0,0,640,640);predict()};document.getElementById("samples").append(b);
 }
-paint();
+function setMode(m){mode=m;document.getElementById("digitsMode").className=m==="digits"?"primary":"";document.getElementById("lettersMode").className=m==="letters"?"primary":"";reset()}
+document.getElementById("digitsMode").onclick=()=>setMode("digits");
+document.getElementById("lettersMode").onclick=()=>setMode("letters");
+reset();
 </script></body></html>

@@ -1,0 +1,5 @@
+{
+  "test_count": 1040,
+  "accuracy": 0.8990384615384616,
+  "data": "Synthetic uppercase glyphs with held-out font families"
+}
